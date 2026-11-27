@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Complex Function Visualizer (Domain Coloring)</title>
+    <!-- Load math.js for robust expression parsing and compiling -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/14.0.1/math.js"></script>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #111;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            color: #eee;
+            position: relative;
+        }
+        #canvas, #axis-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            display: block;
+        }
+        #canvas {
+            z-index: 1;
+            cursor: grab;
+        }
+        #canvas:active {
+            cursor: grabbing;
+        }
+        #axis-canvas {
+            z-index: 2;
+            pointer-events: none;
+        }
+        #ui-container {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(20, 20, 20, 0.85);
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255,255,255,0.1);
+            max-width: 540px;
+            width: calc(100% - 80px);
+            z-index: 10;
+            max-height: calc(100vh - 60px);
+            overflow-y: auto;
+        }
+        h1 {
+            margin: 0 0 10px 0;
+            font-size: 1.2rem;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+        }
+        .input-group {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+        input[type="text"] {
+            flex-grow: 1;
+            background: #2a2a2a;
+            border: 1px solid #444;
+            color: #fff;
+            padding: 8px 12px;
+            border-radius: 6px;
+            font-size: 1rem;
+            font-family: monospace;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        input[type="text"]:focus {
+            border-color: #007acc;
+        }
+        button {
+            background: #007acc;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 6px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        button:hover {
+            background: #0098ff;
+        }
+        #piecewise-container {
+            margin-bottom: 10px;
+        }
+        .piecewise-row {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            margin-bottom: 6px;
+            font-size: 0.85rem;
+        }
+        .piecewise-row input {
+            min-width: 0;
+            padding: 5px 6px;
+            font-size: 0.85rem;
+            font-family: monospace;
+            background: #2a2a2a;
+            border: 1px solid #444;
+            color: #fff;
+            border-radius: 5px;
+            outline: none;
+            transition: border-color 0.15s;
+            flex: 1 1 0;
+        }
+        .piecewise-row input:focus {
+            border-color: #007acc;
+        }
+        .piecewise-row .pw-expr { flex: 2.2 1 0; }
+        .piecewise-row .pw-lo   { flex: 0.9 1 0; }
+        .piecewise-row .pw-mid  { flex: 1.4 1 0; }
+        .piecewise-row .pw-hi   { flex: 0.9 1 0; }
+        .piecewise-row .pw-leq {
+            color: #888;
+            font-size: 0.9rem;
+            flex: 0 0 auto;
+        }
+        .piecewise-row .pw-remove {
+            background: #5a2a2a;
+            border: none;
+            color: #eee;
+            border-radius: 5px;
+            width: 26px;
+            height: 26px;
+            font-size: 1rem;
+            cursor: pointer;
+            padding: 0;
+            flex: 0 0 auto;
+            line-height: 1;
+            font-weight: 400;
+        }
+        .piecewise-row .pw-remove:hover {
+            background: #a03535;
+        }
+        .button-row {
+            display: flex;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+        #add-piecewise-btn {
+            background: #2f6f9a;
+            font-size: 0.9rem;
+        }
+        #add-piecewise-btn:hover {
+            background: #3d8ec2;
+        }
+        #download-btn {
+            background: #2f7d4f;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 0.9rem;
+        }
+        #download-btn:hover {
+            background: #3da267;
+        }
+        #error-msg {
+            color: #ff6b6b;
+            font-size: 0.85rem;
+            margin-top: 5px;
+            min-height: 1.2em;
+            white-space: pre-wrap;
+        }
+        .instructions {
+            font-size: 0.8rem;
+            color: #aaa;
+            line-height: 1.4;
+            margin-top: 15px;
+            border-top: 1px solid #333;
+            padding-top: 12px;
+        }
+        .instructions code {
+            background: #222;
+            padding: 2px 4px;
+            border-radius: 4px;
+            font-family: monospace;
+            color: #ffb86c;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="ui-container">
+        <h1>Complex Function f(z)</h1>
+        <div class="input-group">
+            <input type="text" id="func-input" value="z" placeholder="e.g., z^2 - 1, exp(i*pi*z)">
+            <button id="render-btn">Render</button>
+        </div>
+
+        <div id="piecewise-container"></div>
+
+        <div class="button-row">
+            <button id="add-piecewise-btn">+ Add Piecewise</button>
+            <button id="download-btn" title="Save the current view as a PNG image">
+                <span>⤓</span> Save PNG
+            </button>
+        </div>
+
+        <div id="error-msg"></div>
+        <div class="instructions">
+            <strong>Controls:</strong> Drag to pan. Scroll to zoom.<br>
+            <strong>Supported:</strong> <code>z</code>, <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>^</code>, <code>|...|</code>, <code>sin</code>, <code>cos</code>, <code>tan</code>, <code>exp</code>, <code>log</code>, <code>sinh</code>, <code>cosh</code>, <code>sqrt</code>, <code>abs</code>, <code>Re</code>, <code>Im</code>, <code>arg</code>, <code>pi</code>, <code>e</code>.<br>
+            <strong>Piecewise:</strong> Each row defines <code>lo ≤ g(z) ≤ hi</code>, where <code>g</code> is real-valued. Bounds accept numbers, <code>pi</code>, <code>e</code>, arithmetic like <code>pi/2</code>, or the special constants <code>infty</code> / <code>-infty</code>. <code>infty</code> means "no restriction" on that side; it must appear alone (cannot combine with arithmetic). First matching row wins.<br>
+            <strong>Hint:</strong> Render f(z) = z to match color with complex numbers.<br>
+        </div>
+    </div>
+
+    <!-- Background WebGL Layer -->
+    <canvas id="canvas"></canvas>
+    <!-- Overlay 2D Axis Scale Layer -->
+    <canvas id="axis-canvas"></canvas>
+
+    <!-- Vertex Shader -->
+    <script id="vs" type="x-shader/x-vertex">
+        attribute vec2 position;
+        void main() {
+            gl_Position = vec4(position, 0.0, 1.0);
+        }
+    </script>
+
+    <!-- Core Fragment Shader Boilerplate -->
+    <script id="fs-template" type="x-shader/x-fragment">
+        #extension GL_OES_standard_derivatives : enable
+
+        precision highp float;
+
+        uniform vec2 u_resolution;
+        uniform vec2 u_offset;
+        uniform float u_zoom;
+
+        #define PI 3.14159265359
+
+        float sinh(float x) { return 0.5 * (exp(x) - exp(-x)); }
+        float cosh(float x) { return 0.5 * (exp(x) + exp(-x)); }
+
+        vec2 c_add(vec2 a, vec2 b) { return a + b; }
+        vec2 c_sub(vec2 a, vec2 b) { return a - b; }
+        vec2 c_mul(vec2 a, vec2 b) { return vec2(a.x*b.x - a.y*b.y, a.x*b.y + a.y*b.x); }
+        vec2 c_div(vec2 a, vec2 b) { float d = dot(b,b); return vec2(dot(a,b), a.y*b.x - a.x*b.y) / d; }
+        vec2 c_exp(vec2 z) { return exp(z.x) * vec2(cos(z.y), sin(z.y)); }
+        vec2 c_log(vec2 z) { return vec2(log(length(z) + 1e-7), atan(z.y, z.x)); }
+        vec2 c_pow(vec2 z, vec2 p) { return c_exp(c_mul(p, c_log(z))); }
+        vec2 c_sin(vec2 z) { return vec2(sin(z.x)*cosh(z.y), cos(z.x)*sinh(z.y)); }
+        vec2 c_cos(vec2 z) { return vec2(cos(z.x)*cosh(z.y), -sin(z.x)*sinh(z.y)); }
+        vec2 c_tan(vec2 z) { return c_div(c_sin(z), c_cos(z)); }
+        vec2 c_sinh(vec2 z) { return vec2(sinh(z.x)*cos(z.y), cosh(z.x)*sin(z.y)); }
+        vec2 c_cosh(vec2 z) { return vec2(cosh(z.x)*cos(z.y), sinh(z.x)*sin(z.y)); }
+        vec2 c_neg(vec2 z) { return -z; }
+        vec2 c_sqrt(vec2 z) {
+            float r = length(z);
+            if (r < 1e-12) return vec2(0.0, 0.0);
+            float theta = atan(z.y, z.x);
+            return sqrt(r) * vec2(cos(theta * 0.5), sin(theta * 0.5));
+        }
+
+        // ---- Real-valued helpers (for implicit domain functions) ----
+        float f_abs(vec2 z) { return length(z); }
+        float f_re(vec2 z) { return z.x; }
+        float f_im(vec2 z) { return z.y; }
+        float f_arg(vec2 z) { return atan(z.y, z.x); }
+
+        vec3 hsv2rgb(vec3 c) {
+            vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+            vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
+            return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
+        }
+
+        vec2 evaluate(vec2 z) {
+            INSERT_USER_FUNCTION_HERE
+        }
+
+        void main() {
+            vec2 z = (gl_FragCoord.xy - u_resolution * 0.5) / min(u_resolution.x, u_resolution.y);
+            z = z * u_zoom + u_offset;
+
+            vec2 w = evaluate(z);
+
+            float r = length(w);
+            float theta = atan(w.y, w.x);
+            if (theta < 0.0) theta += 2.0 * PI;
+
+            float hue = theta / (2.0 * PI);
+            float value = r / (1.0 + r);
+
+            float logR = log2(r + 0.00001);
+            float grid = abs(fract(logR - 0.5) - 0.5) / (fwidth(logR) + 0.00001);
+            float line = smoothstep(0.0, 1.5, grid);
+
+            vec3 color = hsv2rgb(vec3(hue, 0.9, mix(value * 0.4, value, line)));
+
+            gl_FragColor = vec4(color, 1.0);
+        }
+    </script>
+
+    <!-- Interaction and Transpiler Logic -->
+    <script>
+        const canvas = document.getElementById('canvas');
+        const gl = canvas.getContext('webgl', {
+            preserveDrawingBuffer: true,
+            antialias: true
+        });
+
+        const axisCanvas = document.getElementById('axis-canvas');
+        const ctx = axisCanvas.getContext('2d');
+
+        if (!gl) {
+            alert('WebGL not supported in your browser.');
+        }
+
+        const ext = gl.getExtension('OES_standard_derivatives');
+
+        // State
+        let zoom = 4.0;
+        let offset = [0.0, 0.0];
+        let isDragging = false;
+        let lastMousePos = [0, 0];
+
+        let currentProgram = null;
+        let buffer = null;
+        let uniforms = {};
+
+        // ------------------------------------------------------------------
+        //  Preprocessing: convert |...| to abs(...)
+        // ------------------------------------------------------------------
+        function preprocessAbs(input) {
+            let cur = input;
+            for (let i = 0; i < 20; i++) {
+                const next = cur.replace(/\|([^|]*)\|/g, 'abs($1)');
+                if (next === cur) break;
+                cur = next;
+            }
+            if (cur.includes('|')) {
+                throw new Error('Cannot parse |...| (nested abs is not supported; please use abs(...) explicitly)');
+            }
+            return cur;
+        }
+
+        // ------------------------------------------------------------------
+        //  Complex-valued transpiler (main + piecewise expressions)
+        // ------------------------------------------------------------------
+        function nodeToGlsl(node) {
+            switch (node.type) {
+                case 'SymbolNode':
+                    if (node.name === 'z') return 'z';
+                    if (node.name === 'i') return 'vec2(0.0, 1.0)';
+                    if (node.name === 'pi' || node.name === 'PI' || node.name === 'Pi') return 'vec2(PI, 0.0)';
+                    if (node.name === 'e' || node.name === 'E') return 'vec2(2.718281828459045, 0.0)';
+                    throw new Error(`Unknown variable/constant: ${node.name}`);
+                case 'ConstantNode': {
+                    const v = Number(node.value);
+                    if (!isFinite(v)) {
+                        throw new Error(`Unsupported constant: ${node.value}`);
+                    }
+                    return `vec2(${v.toFixed(5)}, 0.0)`;
+                }
+                case 'OperatorNode': {
+                    const args = node.args.map(nodeToGlsl);
+                    if (node.isUnary()) {
+                        if (node.op === '-') return `c_neg(${args[0]})`;
+                        if (node.op === '+') return args[0];
+                    }
+                    if (node.op === '+') return `c_add(${args[0]}, ${args[1]})`;
+                    if (node.op === '-') return `c_sub(${args[0]}, ${args[1]})`;
+                    if (node.op === '*') return `c_mul(${args[0]}, ${args[1]})`;
+                    if (node.op === '/') return `c_div(${args[0]}, ${args[1]})`;
+                    if (node.op === '^') return `c_pow(${args[0]}, ${args[1]})`;
+                    throw new Error(`Unsupported operator: ${node.op}`);
+                }
+                case 'FunctionNode': {
+                    const fname = (node.name || '').toLowerCase();
+                    if (['sin','cos','tan','exp','log','sinh','cosh','sqrt'].includes(fname)) {
+                        return `c_${fname}(${nodeToGlsl(node.args[0])})`;
+                    }
+                    if (fname === 'abs') {
+                        return `vec2(f_abs(${nodeToGlsl(node.args[0])}), 0.0)`;
+                    }
+                    throw new Error(`Unsupported function: ${node.name}`);
+                }
+                case 'ParenthesisNode':
+                    return nodeToGlsl(node.content);
+                default:
+                    throw new Error(`Unsupported syntax structure: ${node.type}`);
+            }
+        }
+
+        // ------------------------------------------------------------------
+        //  Real-valued transpiler (implicit domain functions)
+        // ------------------------------------------------------------------
+        function nodeToGlslReal(node) {
+            switch (node.type) {
+                case 'ConstantNode': {
+                    const v = Number(node.value);
+                    if (!isFinite(v)) {
+                        throw new Error(`Unsupported constant: ${node.value}`);
+                    }
+                    return `(${v.toFixed(5)})`;
+                }
+                case 'SymbolNode':
+                    if (node.name === 'pi' || node.name === 'PI' || node.name === 'Pi') return `PI`;
+                    if (node.name === 'e' || node.name === 'E') return `(2.718281828459045)`;
+                    throw new Error(`Variable '${node.name}' not allowed in implicit function (use abs(z), Re(z), Im(z) or arg(z))`);
+                case 'OperatorNode': {
+                    if (node.isUnary()) {
+                        if (node.op === '-') return `(-${nodeToGlslReal(node.args[0])})`;
+                        if (node.op === '+') return nodeToGlslReal(node.args[0]);
+                    }
+                    const a = nodeToGlslReal(node.args[0]);
+                    const b = nodeToGlslReal(node.args[1]);
+                    if (node.op === '+') return `(${a} + ${b})`;
+                    if (node.op === '-') return `(${a} - ${b})`;
+                    if (node.op === '*') return `(${a} * ${b})`;
+                    if (node.op === '/') return `(${a} / ${b})`;
+                    if (node.op === '^') return `pow(${a}, ${b})`;
+                    throw new Error(`Unsupported operator in implicit function: ${node.op}`);
+                }
+                case 'FunctionNode': {
+                    const fname = (node.name || '').toLowerCase();
+                    if (fname === 'abs')  return `f_abs(${nodeToGlsl(node.args[0])})`;
+                    if (fname === 're' || fname === 'real') return `f_re(${nodeToGlsl(node.args[0])})`;
+                    if (fname === 'im' || fname === 'imag') return `f_im(${nodeToGlsl(node.args[0])})`;
+                    if (fname === 'arg')  return `f_arg(${nodeToGlsl(node.args[0])})`;
+                    throw new Error(`Unsupported function in implicit expression: ${node.name}`);
+                }
+                case 'ParenthesisNode':
+                    return nodeToGlslReal(node.content);
+                default:
+                    throw new Error(`Unsupported syntax structure in implicit expression: ${node.type}`);
+            }
+        }
+
+        function parseToGlsl(exprString) {
+            const cleaned = preprocessAbs(exprString);
+            const parsedAst = math.parse(cleaned);
+            return nodeToGlsl(parsedAst);
+        }
+
+        function parseImplicitToGlsl(exprString) {
+            const cleaned = preprocessAbs(exprString);
+            const parsedAst = math.parse(cleaned);
+            return nodeToGlslReal(parsedAst);
+        }
+
+        // ------------------------------------------------------------------
+        //  Evaluate a numeric bound.
+        //  - plain numbers, "pi", "e", "pi/2", "2*pi" -> finite number
+        //  - "infty" / "+infty"  -> +Infinity  (means "no upper restriction")
+        //  - "-infty"            -> -Infinity  (means "no lower restriction")
+        //  infty must appear alone; combining it with anything else is an error.
+        // ------------------------------------------------------------------
+        function evaluateBound(str) {
+            const trimmed = String(str).trim();
+            if (!trimmed) return null;
+
+            const lower = trimmed.toLowerCase();
+
+            if (lower === 'infty' || lower === '+infty') return { value: Infinity,  isInfinity: true  };
+            if (lower === '-infty')                      return { value: -Infinity, isInfinity: true  };
+            if (lower.includes('infty')) {
+                throw new Error(`'${str}' is invalid: 'infty' must appear alone as a bound (use 'infty' or '-infty')`);
+            }
+
+            const n = Number(trimmed);
+            if (!isNaN(n) && isFinite(n)) return { value: n, isInfinity: false };
+
+            let result;
+            try {
+                result = math.evaluate(trimmed);
+            } catch (e) {
+                throw new Error(`'${str}' is not a valid number or expression`);
+            }
+            if (typeof result !== 'number' || !isFinite(result)) {
+                throw new Error(`'${str}' does not evaluate to a finite real number`);
+            }
+            return { value: result, isInfinity: false };
+        }
+
+        // ------------------------------------------------------------------
+        //  Build the GLSL body of `evaluate(vec2 z)`.
+        //  p.lo / p.hi can be finite numbers or (only in the meaningful
+        //  direction) -Infinity / +Infinity. When a side is infinite,
+        //  the corresponding inequality is dropped entirely.
+        // ------------------------------------------------------------------
+        function buildEvaluateBody(mainGlsl, pieces) {
+            let body = '';
+            pieces.forEach(p => {
+                const conds = [];
+                if (isFinite(p.lo)) conds.push(`${p.lo.toFixed(6)} <= _m`);
+                if (isFinite(p.hi)) conds.push(`_m <= ${p.hi.toFixed(6)}`);
+                const cond = conds.length > 0 ? conds.join(' && ') : 'true';
+                body += `{ float _m = ${p.mid}; if (${cond}) return ${p.expr}; }\n            `;
+            });
+            body += `return ${mainGlsl};`;
+            return body;
+        }
+
+        // ------------------------------------------------------------------
+        //  Shader plumbing
+        // ------------------------------------------------------------------
+        function createShader(gl, type, source) {
+            const shader = gl.createShader(type);
+            gl.shaderSource(shader, source);
+            gl.compileShader(shader);
+            if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+                const info = gl.getShaderInfoLog(shader);
+                gl.deleteShader(shader);
+                throw new Error(info);
+            }
+            return shader;
+        }
+
+        function updateShaders(evaluateBody) {
+            const errorDiv = document.getElementById('error-msg');
+            errorDiv.innerText = '';
+
+            try {
+                const vsSource = document.getElementById('vs').text;
+                const fsTemplate = document.getElementById('fs-template').text;
+                const fsSource = fsTemplate.replace('INSERT_USER_FUNCTION_HERE', evaluateBody);
+
+                const vs = createShader(gl, gl.VERTEX_SHADER, vsSource);
+                const fs = createShader(gl, gl.FRAGMENT_SHADER, fsSource);
+
+                const program = gl.createProgram();
+                gl.attachShader(program, vs);
+                gl.attachShader(program, fs);
+                gl.linkProgram(program);
+
+                if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+                    throw new Error(gl.getProgramInfoLog(program));
+                }
+
+                if (currentProgram) gl.deleteProgram(currentProgram);
+                currentProgram = program;
+                gl.useProgram(currentProgram);
+
+                const positionAttributeLocation = gl.getAttribLocation(currentProgram, "position");
+                gl.enableVertexAttribArray(positionAttributeLocation);
+                gl.vertexAttribPointer(positionAttributeLocation, 2, gl.FLOAT, false, 0, 0);
+
+                uniforms.resolution = gl.getUniformLocation(currentProgram, "u_resolution");
+                uniforms.offset     = gl.getUniformLocation(currentProgram, "u_offset");
+                uniforms.zoom       = gl.getUniformLocation(currentProgram, "u_zoom");
+
+                requestAnimationFrame(render);
+            } catch (err) {
+                errorDiv.innerText = "Shader Error: " + err.message;
+            }
+        }
+
+        function initGL() {
+            buffer = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+            gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+                -1.0, -1.0,   1.0, -1.0,  -1.0,  1.0,
+                -1.0,  1.0,   1.0, -1.0,   1.0,  1.0,
+            ]), gl.STATIC_DRAW);
+
+            resizeCanvas();
+            handleUserRenderPipeline();
+        }
+
+        function resizeCanvas() {
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+
+            canvas.width = w;
+            canvas.height = h;
+            gl.viewport(0, 0, w, h);
+
+            axisCanvas.width = w;
+            axisCanvas.height = h;
+        }
+
+        // ------------------------------------------------------------------
+        //  Axis overlay
+        // ------------------------------------------------------------------
+        function drawRealAxis() {
+            ctx.clearRect(0, 0, axisCanvas.width, axisCanvas.height);
+
+            const w = axisCanvas.width;
+            const h = axisCanvas.height;
+            const minDim = Math.min(w, h);
+
+            const axisY = h * 0.5 + (offset[1] / zoom) * minDim;
+
+            if (axisY >= 0 && axisY <= h) {
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(0, axisY);
+                ctx.lineTo(w, axisY);
+                ctx.stroke();
+            }
+
+            const logBase10 = Math.log10(zoom);
+            const orderOfMagnitude = Math.pow(10, Math.floor(logBase10));
+
+            let step = orderOfMagnitude * 0.2;
+            if (zoom / step > 15) step = orderOfMagnitude * 0.5;
+            if (zoom / step > 30) step = orderOfMagnitude * 1.0;
+
+            const leftComplexX  = (-w * 0.5 / minDim) * zoom + offset[0];
+            const rightComplexX = ( w * 0.5 / minDim) * zoom + offset[0];
+
+            const firstTickX = Math.ceil(leftComplexX / step) * step;
+
+            ctx.fillStyle = '#ffffff';
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
+            ctx.lineWidth = 1;
+            ctx.font = '12px monospace';
+            ctx.textAlign = 'center';
+
+            for (let val = firstTickX; val <= rightComplexX; val += step) {
+                const screenX = w * 0.5 + ((val - offset[0]) / zoom) * minDim;
+
+                let tickY = axisY;
+                let textY = axisY + 18;
+
+                if (axisY < 0) { tickY = 0; textY = 15; }
+                else if (axisY > h) { tickY = h; textY = h - 8; }
+
+                ctx.beginPath();
+                ctx.moveTo(screenX, tickY - 5);
+                ctx.lineTo(screenX, tickY + 5);
+                ctx.stroke();
+
+                let labelText = parseFloat(val.toFixed(10)).toString();
+                if (Math.abs(val) < 1e-10) labelText = "0";
+
+                ctx.fillText(labelText, screenX, textY);
+            }
+        }
+
+        function render() {
+            if (!currentProgram) return;
+
+            gl.uniform2f(uniforms.resolution, canvas.width, canvas.height);
+            gl.uniform2f(uniforms.offset, offset[0], offset[1]);
+            gl.uniform1f(uniforms.zoom, zoom);
+
+            gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+            drawRealAxis();
+        }
+
+        // ------------------------------------------------------------------
+        //  User render pipeline
+        // ------------------------------------------------------------------
+        function handleUserRenderPipeline() {
+            const errorDiv = document.getElementById('error-msg');
+            errorDiv.innerText = '';
+
+            try {
+                const mainExpr = document.getElementById('func-input').value.trim();
+                if (!mainExpr) throw new Error('Main function cannot be empty');
+                const mainGlsl = parseToGlsl(mainExpr);
+
+                const pieces = [];
+                const rows = document.querySelectorAll('.piecewise-row');
+                let idx = 0;
+                for (const row of rows) {
+                    idx++;
+                    const exprStr = row.querySelector('.pw-expr').value.trim();
+                    const midStr  = row.querySelector('.pw-mid').value.trim();
+                    const loStr   = row.querySelector('.pw-lo').value;
+                    const hiStr   = row.querySelector('.pw-hi').value;
+
+                    // Skip rows that are entirely empty
+                    if (!exprStr && !midStr) continue;
+
+                    if (!exprStr) throw new Error(`Piece #${idx}: expression is empty`);
+                    if (!midStr)  throw new Error(`Piece #${idx}: implicit function is empty`);
+
+                    let loInfo, hiInfo;
+                    try {
+                        // Empty lower bound -> "no lower restriction"
+                        loInfo = loStr.trim() === '' ? { value: -Infinity, isInfinity: true } : evaluateBound(loStr);
+                        // Empty upper bound -> "no upper restriction"
+                        hiInfo = hiStr.trim() === '' ? { value:  Infinity, isInfinity: true } : evaluateBound(hiStr);
+                    } catch (e) {
+                        throw new Error(`Piece #${idx}: ${e.message}`);
+                    }
+
+                    // infty is only meaningful as -infty <= g(z) <= +infty,
+                    // i.e., the "open" side must correspond to the natural direction.
+                    if (loInfo.isInfinity && loInfo.value > 0) {
+                        throw new Error(`Piece #${idx}: lower bound cannot be +infty (use '-infty' to leave it unrestricted, or provide a finite number)`);
+                    }
+                    if (hiInfo.isInfinity && hiInfo.value < 0) {
+                        throw new Error(`Piece #${idx}: upper bound cannot be -infty (use 'infty' to leave it unrestricted, or provide a finite number)`);
+                    }
+
+                    pieces.push({
+                        expr: parseToGlsl(exprStr),
+                        mid:  parseImplicitToGlsl(midStr),
+                        lo:   loInfo.value,
+                        hi:   hiInfo.value,
+                    });
+                }
+
+                const evaluateBody = buildEvaluateBody(mainGlsl, pieces);
+                updateShaders(evaluateBody);
+            } catch (e) {
+                errorDiv.innerText = "Error: " + e.message;
+            }
+        }
+
+        // ------------------------------------------------------------------
+        //  Save PNG
+        // ------------------------------------------------------------------
+        function downloadImage() {
+            if (!currentProgram) return;
+
+            render();
+
+            const exportCanvas = document.createElement('canvas');
+            exportCanvas.width = canvas.width;
+            exportCanvas.height = canvas.height;
+            const ectx = exportCanvas.getContext('2d');
+
+            ectx.fillStyle = '#111111';
+            ectx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
+            ectx.drawImage(canvas, 0, 0);
+            ectx.drawImage(axisCanvas, 0, 0);
+
+            const expr = (document.getElementById('func-input').value || 'z').trim();
+            const safeName = expr
+                .replace(/[^a-zA-Z0-9+\-*^_.()|]/g, '_')
+                .replace(/_+/g, '_')
+                .slice(0, 40) || 'function';
+            const fileName = `complex-f_${safeName}.png`;
+
+            const saveBlob = (blob) => {
+                if (!blob) return;
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = fileName;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                setTimeout(() => URL.revokeObjectURL(url), 2000);
+            };
+
+            if (exportCanvas.toBlob) {
+                exportCanvas.toBlob(saveBlob, 'image/png');
+            } else {
+                const a = document.createElement('a');
+                a.href = exportCanvas.toDataURL('image/png');
+                a.download = fileName;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+            }
+        }
+
+        // ------------------------------------------------------------------
+        //  Piecewise-row UI
+        // ------------------------------------------------------------------
+        function addPiecewiseRow(expr = '', lo = '0', mid = '', hi = '1') {
+            const container = document.getElementById('piecewise-container');
+            const row = document.createElement('div');
+            row.className = 'piecewise-row';
+
+            const mkInput = (cls, val, ph) => {
+                const inp = document.createElement('input');
+                inp.type = 'text';
+                inp.className = cls;
+                inp.value = val;
+                inp.placeholder = ph;
+                return inp;
+            };
+
+            const exprInput = mkInput('pw-expr', expr, 'f(z)');
+            const loInput   = mkInput('pw-lo',   lo,   '-infty / lo');
+            const midInput  = mkInput('pw-mid',  mid,  '|z|');
+            const hiInput   = mkInput('pw-hi',   hi,   'infty / hi');
+
+            const leq1 = document.createElement('span');
+            leq1.className = 'pw-leq';
+            leq1.textContent = '≤';
+            const leq2 = document.createElement('span');
+            leq2.className = 'pw-leq';
+            leq2.textContent = '≤';
+
+            const removeBtn = document.createElement('button');
+            removeBtn.className = 'pw-remove';
+            removeBtn.textContent = '×';
+            removeBtn.title = 'Remove';
+            removeBtn.addEventListener('click', () => row.remove());
+
+            const handleEnter = (e) => { if (e.key === 'Enter') handleUserRenderPipeline(); };
+            [exprInput, loInput, midInput, hiInput].forEach(inp =>
+                inp.addEventListener('keydown', handleEnter)
+            );
+
+            row.appendChild(exprInput);
+            row.appendChild(loInput);
+            row.appendChild(leq1);
+            row.appendChild(midInput);
+            row.appendChild(leq2);
+            row.appendChild(hiInput);
+            row.appendChild(removeBtn);
+
+            container.appendChild(row);
+            return row;
+        }
+
+        // ------------------------------------------------------------------
+        //  Event listeners
+        // ------------------------------------------------------------------
+        window.addEventListener('resize', () => {
+            resizeCanvas();
+            requestAnimationFrame(render);
+        });
+
+        document.getElementById('render-btn').addEventListener('click', handleUserRenderPipeline);
+        document.getElementById('func-input').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') handleUserRenderPipeline();
+        });
+
+        document.getElementById('add-piecewise-btn').addEventListener('click', () => {
+            addPiecewiseRow();
+        });
+
+        document.getElementById('download-btn').addEventListener('click', downloadImage);
+
+        canvas.addEventListener('mousedown', (e) => {
+            isDragging = true;
+            lastMousePos = [e.clientX, e.clientY];
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (!isDragging) return;
+
+            const dx = e.clientX - lastMousePos[0];
+            const dy = e.clientY - lastMousePos[1];
+            lastMousePos = [e.clientX, e.clientY];
+
+            const minDim = Math.min(canvas.width, canvas.height);
+            const factor = zoom / minDim;
+
+            offset[0] -= dx * factor;
+            offset[1] += dy * factor;
+
+            requestAnimationFrame(render);
+        });
+
+        window.addEventListener('mouseup', () => isDragging = false);
+
+        canvas.addEventListener('wheel', (e) => {
+            e.preventDefault();
+
+            const minDim = Math.min(canvas.width, canvas.height);
+            const mouseX = e.clientX - canvas.width * 0.5;
+            const mouseY = (canvas.height * 0.5) - e.clientY;
+
+            const complexX = (mouseX / minDim) * zoom + offset[0];
+            const complexY = (mouseY / minDim) * zoom + offset[1];
+
+            const zoomFactor = e.deltaY > 0 ? 1.1 : 1.0 / 1.1;
+            zoom *= zoomFactor;
+
+            offset[0] = complexX - (mouseX / minDim) * zoom;
+            offset[1] = complexY - (mouseY / minDim) * zoom;
+
+            requestAnimationFrame(render);
+        }, { passive: false });
+
+        initGL();
+    </script>
+</body>
+</html>
